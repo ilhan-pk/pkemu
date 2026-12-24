@@ -10,7 +10,10 @@ android {
     defaultConfig {
         applicationId = "com.pkemu.app"
         minSdk = 26
-        targetSdk = 34
+        // targetSdk 28 is deliberate (same as Winlator/Termux): Android blocks
+        // exec() of files in app storage for targetSdk >= 29 (W^X policy), which
+        // would make the extracted Wine/Box64 binaries fail with EACCES.
+        targetSdk = 28
         versionCode = 1
         versionName = "1.0.0"
         // arm64 = real phones/tablets; x86_64 = PC Android emulators / ChromeOS

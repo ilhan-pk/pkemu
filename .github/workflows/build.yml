@@ -38,6 +38,7 @@ jobs:
           unzip -q /tmp/winlator.apk -d /tmp/wl
           echo "== Winlator payload =="; ls -la /tmp/wl/assets/ || true
           for a in /tmp/wl/assets/*; do
+            if [ -d "$a" ]; then cp -r "$a" /tmp/runtime-tree/; continue; fi
             [ -f "$a" ] || continue
             case "$a" in
               *.tzst|*.tar.zst) tar --zstd -xf "$a" -C /tmp/runtime-tree ;;

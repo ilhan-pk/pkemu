@@ -22,27 +22,31 @@ data class PerfConfig(
             .putInt("cores", cpuCores).putInt("ram", ramMb).apply()
     }
     fun applyGameMode(activity: android.app.Activity) {
-        // Android 12+ Game Mode (GAME_MODE_PERFORMANCE + max FPS). The
-        // android.view.GameMode/GameState classes are not in the public SDK
-        // stub, so use reflection: compiles everywhere, no-ops safely on
-        // devices/OEMs without Game Mode support. Never crash a game over this.
-        if (!gameMode || Build.VERSION.SDK_INT < 31) return
-        try {
-            val gameModeCls = Class.forName("android.view.GameMode")
-            val perfMode = gameModeCls.getField("GAME_MODE_PERFORMANCE").getInt(null)
-            val stateBuilderCls = Class.forName("android.view.GameState\u0024Builder")
-            val builder = stateBuilderCls.getConstructor().newInstance()
-            stateBuilderCls.getMethod("setMode", Int::class.javaPrimitiveType).invoke(builder, perfMode)
-            stateBuilderCls.getMethod("setMaxFps", Float::class.javaPrimitiveType)
+        // Android 12+ Game Mode hints via reflection (android.view.GameMode is a
+        // hidden/system API - not visible to apps, hence ClassNotFound in logs).
+        // Try once per process; log a single short line, never a stacktrace.
+        if (!gameMode || Build.VERSION.SDK_INT < 31 || gameModeTried) return
+        gameModeTried = true
+        val ok = runCatching {
+            val cls = listOf("android.view.GameMode", "android.app.GameMode")
+                .firstNotNullOfOrNull { runCatching { Class.forName(it) }.getOrNull() }
+                ?: return false
+            val perf = cls.getField("GAME_MODE_PERFORMANCE").getInt(null)
+            val builderCls = Class.forName(cls.name + "\u0024Builder")
+            val builder = builderCls.getConstructor().newInstance()
+            builderCls.getMethod("setMode", Int::class.javaPrimitiveType).invoke(builder, perf)
+            builderCls.getMethod("setMaxFps", Float::class.javaPrimitiveType)
                 .invoke(builder, targetFps.toFloat())
-            val state = stateBuilderCls.getMethod("build").invoke(builder)
+            val state = builderCls.getMethod("build").invoke(builder)
             activity.javaClass.getMethod("setGameState", Class.forName("android.view.GameState"))
                 .invoke(activity, state)
-        } catch (e: Throwable) {
-            runCatching { ErrorLog.log("GAMEMODE", "Game Mode hints unavailable on this device", e) }
-        }
+            true
+        }.getOrDefault(false)
+        ErrorLog.log("INFO", "GameMode performance hints: " +
+            if (ok) "applied" else "unavailable on this device (hidden API) - skipped")
     }
     companion object {
+        @Volatile private var gameModeTried = false
         fun load(ctx: Context): PerfConfig {
             val p = ctx.getSharedPreferences("pkemu", Context.MODE_PRIVATE)
             return PerfConfig(
