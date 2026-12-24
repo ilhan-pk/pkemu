@@ -1,0 +1,9 @@
+.gradle/
+android/app/build/
+desktop/build/
+local.properties
+*.apk
+*.aab
+android/app/src/main/jniLibs/*/libbox64.so
+android/app/src/main/jniLibs/*/libwine.so
+android/app/src/main/jniLibs/*/libdxvk.so

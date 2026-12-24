@@ -1,0 +1,5 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(pkemu_native)
+add_library(pkemu_native SHARED native.cpp)
+target_compile_options(pkemu_native PRIVATE -O3 -ffast-math -Wall -Wextra)
+target_link_libraries(pkemu_native log)
