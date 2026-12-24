@@ -38,7 +38,7 @@ class SettingsActivity : Activity() {
             adapter = ArrayAdapter(this@SettingsActivity,
                 android.R.layout.simple_spinner_dropdown_item,
                 resValues.map { "×$it" })
-            setSelection(resValues.indexOf(cfg.resScale).coerceAtLeast(2))
+            setSelection(resValues.indexOfFirst { it == cfg.resScale }.coerceAtLeast(2))
         }
         root.addView(resSpinner)
 
