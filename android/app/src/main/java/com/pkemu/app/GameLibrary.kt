@@ -5,7 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import java.io.File
 
-enum class GameType { ANDROID_APP, WINDOWS_GAME, BUILTIN_2D, BUILTIN_3D }
+enum class GameType { ANDROID_APP, WINDOWS_GAME, BUILTIN_2D, BUILTIN_3D, OTHER_GAME }
 
 data class GameEntry(
     val title: String,
@@ -54,6 +54,10 @@ object GameLibrary {
                         sizeMb = f.length() / 1_048_576.0)
                     f.extension.equals("apk", true) -> out += GameEntry(
                         f.name, GameType.ANDROID_APP, file = f,
+                        sizeMb = f.length() / 1_048_576.0)
+                    f.extension.equals("iso", true) || f.extension.equals("cso", true) ||
+                    f.extension.equals("pbp", true) -> out += GameEntry(
+                        f.name, GameType.OTHER_GAME, file = f,
                         sizeMb = f.length() / 1_048_576.0)
                 }
             }

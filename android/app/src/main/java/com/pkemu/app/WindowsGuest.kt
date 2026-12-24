@@ -20,8 +20,15 @@ object WindowsGuest {
 
     data class RuntimeStatus(
         val box64: File?, val wine: File?,
-        val dxvkFound: Boolean
-    ) { val ready get() = box64 != null && wine != null }
+        val dxvkFound: Boolean,
+        val bundled: Boolean = false,
+        val extracted: Boolean = false
+    ) {
+        val ready: Boolean get() {
+            val x86 = Build.SUPPORTED_ABIS.firstOrNull()?.contains("x86") == true
+            return wine != null && (box64 != null || x86)
+        }
+    }
 
     fun detect(ctx: Context): RuntimeStatus {
         fun find(names: List<String>, dirs: List<File>): File? {
@@ -37,10 +44,16 @@ object WindowsGuest {
             File(ctx.filesDir, "runtime/wine"),
             File(ctx.getExternalFilesDir(null), "runtime")
         )
+        val exBox = WindowsRuntime.findBox64(ctx)
+        val exWine = WindowsRuntime.findWine(ctx)
         return RuntimeStatus(
-            box64 = find(listOf("libbox64.so", "box64"), libDirs),
-            wine = find(listOf("libwine.so", "wine"), libDirs),
-            dxvkFound = find(listOf("libdxvk.so", "d3d11.dll"), libDirs) != null
+            box64 = exBox ?: find(listOf("libbox64.so", "box64"), libDirs),
+            wine = exWine ?: find(listOf("libwine.so", "wine"), libDirs),
+            dxvkFound = find(listOf("libdxvk.so", "d3d11.dll"), libDirs) != null ||
+                File(ctx.filesDir, "runtime").walkTopDown().maxDepth(4)
+                    .any { it.isFile && (it.name.contains("dxvk", true) || it.name == "d3d11.dll") },
+            bundled = WindowsRuntime.bundledZip(ctx),
+            extracted = WindowsRuntime.isExtracted(ctx)
         )
     }
 
@@ -73,10 +86,17 @@ object WindowsGuest {
     }
 
     fun missingMessage(s: RuntimeStatus): String = buildString {
-        append("Windows game staged, but the translation runtime is not bundled yet.\n\n")
-        if (s.box64 == null) append("- Box64 (x86->ARM translation): missing\n")
-        if (s.wine == null) append("- Wine (Windows API layer): missing\n")
-        if (!s.dxvkFound) append("- DXVK/VKD3D (DirectX->Vulkan): not found (OpenGL fallback will be used)\n")
-        append("\nRun scripts/fetch-windows-runtime.sh (or .ps1), rebuild, and PKEmu will run this .exe directly. 2D Windows games also run via the built-in engine now.")
+        if (s.bundled) {
+            append("The Wine/Box64 runtime IS bundled in this APK (GitHub Actions build).\n")
+            append("Tap PLAY again - first launch extracts the runtime (takes a minute), ")
+            append("then the game starts. If it still fails, the exact reason and full")
+            append(" output were saved to Documents/PKEmu/pkemu-errors.log\n")
+        } else {
+            append("Windows game staged, but this APK build has no bundled runtime.\n\n")
+            append("Use the latest GitHub Actions build (it bundles Wine/Box64/DXVK automatically), or run scripts/fetch-windows-runtime.sh and rebuild.\n")
+        }
+        if (s.box64 == null) append("- Box64 (x86->ARM translation): not extracted/installed yet\n")
+        if (s.wine == null) append("- Wine (Windows API layer): not extracted/installed yet\n")
+        if (!s.dxvkFound) append("- DXVK/VKD3D (DirectX->Vulkan): not found (OpenGL/WineD3D fallback will be used)\n")
     }
 }

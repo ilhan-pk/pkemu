@@ -24,6 +24,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
     private lateinit var listLayout: LinearLayout
     private lateinit var statusText: TextView
     private var filter = ""
+    private var tab = "ALL"  // ALL | ANDROID | WINDOWS | DEMOS | OTHER
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -36,89 +37,112 @@ class MainActivity : androidx.activity.ComponentActivity() {
 
     override fun onResume() { super.onResume(); cfg = PerfConfig.load(this); refresh() }
 
+    // PPSSPP-style palette (charcoal + orange accent, game-cover grid)
+    private val ppsBg = 0xFF191B1F.toInt()
+    private val ppsBar = 0xFF24272E.toInt()
+    private val ppsCard = 0xFF262A31.toInt()
+    private val ppsAccent = 0xFFFF9E2C.toInt()
+    private val ppsAccent2 = 0xFFFF6F00.toInt()
+
     private fun buildUi(): View {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Ui.verticalGradient(this@MainActivity)
+            setBackgroundColor(ppsBg)
         }
-        // ---- Hero header: brand gradient, tagline, live perf chips ----
-        val hero = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Ui.gradientBg(this@MainActivity,
-                intArrayOf(Ui.VIOLET, 0xFF2979FF.toInt(), Ui.CYAN), 0f)
-            setPadding(dp(24f), dp(28f), dp(24f), dp(20f))
+        // ---- Top toolbar (PPSSPP style): logo tile + title/path + round icon buttons ----
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setBackgroundColor(ppsBar)
+            setPadding(dp(12f), dp(10f), dp(12f), dp(10f))
         }
-        val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        titleRow.addView(Ui.icon(this, R.drawable.ic_gamepad, Color.WHITE, 42f).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { setMargins(0,0,dp(12f),0) }
+        bar.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_gamepad); setColorFilter(Color.WHITE)
+            setPadding(dp(8f), dp(8f), dp(8f), dp(8f))
+            background = Ui.gradientBg(this@MainActivity, intArrayOf(ppsAccent, ppsAccent2), 12f)
+            layoutParams = LinearLayout.LayoutParams(dp(44f), dp(44f)).apply { setMargins(0, 0, dp(10f), 0) }
         })
-        titleRow.addView(TextView(this).apply {
-            text = "PKEmu"; textSize = 36f; setTextColor(Color.WHITE)
-            typeface = Typeface.DEFAULT_BOLD
-        })
-        hero.addView(titleRow)
-        hero.addView(TextView(this).apply {
-            text = "Android + Windows PC games - high-FPS engine"
-            setTextColor(0xE6FFFFFF.toInt()); textSize = 14f
-            setPadding(0, dp(4f), 0, dp(14f))
-        })
-        hero.addView(TextView(this).apply {
-            text = "Play mobile & PC games smoothly - tuned frame pacing, " +
-                "Vulkan/OpenGL, zero-bloat native core."
-            setTextColor(0xCCFFFFFF.toInt()); textSize = 13f
-            setPadding(0, 0, 0, dp(14f))
+        val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titles.layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        titles.addView(TextView(this).apply {
+            text = "PKEmu"; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
         })
         statusText = TextView(this).apply {
-            setTextColor(Color.WHITE); textSize = 13f; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Ui.MUTED); textSize = 11f; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             text = statusLine()
         }
-        hero.addView(statusText)
-        root.addView(hero)
+        titles.addView(statusText)
+        bar.addView(titles)
+        fun roundBtn(iconRes: Int, desc: String, block: () -> Unit) {
+            val b = android.widget.ImageView(this).apply {
+                contentDescription = desc
+                setImageResource(iconRes); setColorFilter(Color.WHITE)
+                setPadding(dp(10f), dp(10f), dp(10f), dp(10f))
+                background = Ui.gradientBg(this@MainActivity, intArrayOf(0xFF363B45.toInt(), 0xFF363B45.toInt()), 999f)
+                layoutParams = LinearLayout.LayoutParams(dp(42f), dp(42f)).apply { setMargins(dp(4f), 0, 0, 0) }
+                setOnClickListener { block() }
+                Ui.pressScale(this)
+            }
+            bar.addView(b)
+        }
+        roundBtn(R.drawable.ic_refresh, "Refresh") { refresh() }
+        roundBtn(R.drawable.ic_download, "Import game file") { importFile() }
+        roundBtn(R.drawable.ic_keyboard, "Key mapping") { startActivity(Intent(this, KeyMappingActivity::class.java)) }
+        roundBtn(R.drawable.ic_settings, "Performance settings") { startActivity(Intent(this, SettingsActivity::class.java)) }
+        root.addView(bar)
 
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16f), dp(6f), dp(16f), dp(8f))
+            setPadding(dp(12f), dp(10f), dp(12f), dp(6f))
         }
         // ---- Search pill ----
         val search = EditText(this).apply {
             hint = "Search games..."; setHintTextColor(Ui.MUTED)
-            setTextColor(Color.WHITE); textSize = 15f
-            setPadding(dp(18f), dp(12f), dp(18f), dp(12f))
-            background = Ui.cardBg(this@MainActivity)
+            setTextColor(Color.WHITE); textSize = 14f
+            setPadding(dp(16f), dp(11f), dp(16f), dp(11f))
+            background = Ui.gradientBg(this@MainActivity, intArrayOf(ppsBar, ppsBar), 999f)
             setOnEditorActionListener { _, _, _ -> filter = text.toString(); refresh(); true }
         }
-        Ui.tintedIcon(this, R.drawable.ic_search, Ui.MUTED, dp(20f))?.let {
+        Ui.tintedIcon(this, R.drawable.ic_search, Ui.MUTED, dp(18f))?.let {
             search.setCompoundDrawables(it, null, null, null); search.compoundDrawablePadding = dp(10f)
         }
         content.addView(search)
-        // ---- Action row ----
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        fun act(label: String, colors: IntArray, iconRes: Int, block: () -> Unit) {
-            val b = Ui.pillButton(this@MainActivity, label, colors, size = 12f, iconRes = iconRes)
-            b.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4f), dp(10f), dp(4f), 0) }
-            b.setOnClickListener { block() }
-            row.addView(b)
-        }
-        act("Refresh", intArrayOf(Ui.VIOLET, 0xFF651FFF.toInt()), R.drawable.ic_refresh) { refresh() }
-        act("Import", intArrayOf(0xFF2979FF.toInt(), Ui.CYAN), R.drawable.ic_download) { importFile() }
-        act("Perf", intArrayOf(0xFFFF9100.toInt(), 0xFFFF4081.toInt()), R.drawable.ic_settings) {
-            startActivity(Intent(this, SettingsActivity::class.java)) }
-        act("Keys", intArrayOf(0xFF00C853.toInt(), 0xFF00BFA5.toInt()), R.drawable.ic_keyboard) {
-            startActivity(Intent(this, KeyMappingActivity::class.java)) }
-        content.addView(row)
+
+        // ---- Filter tabs (All / Android / Windows / Demos / Disc) ----
+        val tabs = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        tabs.layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, dp(10f), 0, dp(10f)) }
+        buildTabs(tabs)
+        content.addView(tabs)
 
         listLayout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = ScrollView(this).apply { addView(listLayout) }
         content.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-        // ---- Bottom status bar ----
+
+        // ---- Bottom status bar (tap = error log in Documents/PKEmu) ----
         root.addView(TextView(this).apply {
-            text = "PKEmu engine - native frame-pacer - tap for error log (Documents/PKEmu)"
+            text = "PKEmu engine - tap to view error log (Documents/PKEmu/pkemu-errors.log)"
             setTextColor(Ui.MUTED); textSize = 11f; gravity = Gravity.CENTER
-            setPadding(0, dp(8f), 0, dp(12f))
+            setBackgroundColor(ppsBar)
+            setPadding(0, dp(9f), 0, dp(11f))
             setOnClickListener { showErrorLog() }
         })
         return root
+    }
+
+    private fun buildTabs(tabs: LinearLayout) {
+        tabs.removeAllViews()
+        val defs = listOf(
+            "ALL" to "All Games", "ANDROID" to "Android", "WINDOWS" to "Windows",
+            "DEMOS" to "Demos", "OTHER" to "Disc ISO")
+        defs.forEach { (key, label) ->
+            val selected = tab == key
+            val chip = Ui.pillButton(this, label,
+                if (selected) intArrayOf(ppsAccent, ppsAccent2) else intArrayOf(0xFF363B45.toInt(), 0xFF363B45.toInt()),
+                textColor = if (selected) Color.WHITE else Ui.MUTED, size = 12f)
+            chip.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4f), 0, dp(4f), 0) }
+            chip.setOnClickListener { tab = key; buildTabs(tabs); refresh() }
+            tabs.addView(chip)
+        }
     }
 
     private fun dp(v: Float): Int = (v * resources.displayMetrics.density).toInt()
@@ -128,7 +152,7 @@ class MainActivity : androidx.activity.ComponentActivity() {
         val rt = WindowsGuest.detect(this)
         return "Target ${cfg.targetFps} FPS • ${cfg.graphicsApi} • Res ×${cfg.resScale} • " +
             "${cfg.ramMb} MB • $cores cores • Native ${if (NativeBridge.available) "OK" else "fallback"} • " +
-            "Windows runtime: ${if (rt.ready) "ready" else "not bundled"}"
+            "Windows: ${if (rt.ready) "ready" else if (rt.bundled) "bundled" else "no runtime"}"
     }
 
     private fun refresh() {
@@ -147,21 +171,32 @@ class MainActivity : androidx.activity.ComponentActivity() {
             runOnUiThread {
                 listLayout.removeAllViews()
                 val rows = shown.distinctBy { it.title + it.type }
-                var idx = 0
-                val builtins = rows.filter { it.type == GameType.BUILTIN_2D || it.type == GameType.BUILTIN_3D }
-                val rest = rows - builtins.toSet()
-                if (builtins.isNotEmpty()) {
-                    listLayout.addView(Ui.sectionTitle(this, "SMOOTHNESS DEMOS - BUILT-IN ENGINES"))
-                    builtins.forEach { g -> val r = gameRow(g); listLayout.addView(r); Ui.animateIn(r, idx++) }
+                    .filter { g ->
+                        when (tab) {
+                            "ANDROID" -> g.type == GameType.ANDROID_APP
+                            "WINDOWS" -> g.type == GameType.WINDOWS_GAME
+                            "DEMOS" -> g.type == GameType.BUILTIN_2D || g.type == GameType.BUILTIN_3D
+                            "OTHER" -> g.type == GameType.OTHER_GAME
+                            else -> true
+                        }
+                    }
+                // PPSSPP-style cover grid: 3 tiles per row
+                rows.chunked(3).forEachIndexed { rowIdx, chunk ->
+                    val line = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    chunk.forEachIndexed { colIdx, g ->
+                        val tile = gameTile(g)
+                        line.addView(tile)
+                        Ui.animateIn(tile, rowIdx * 3 + colIdx)
+                    }
+                    repeat(3 - chunk.size) {
+                        line.addView(View(this), LinearLayout.LayoutParams(0, -2, 1f))
+                    }
+                    listLayout.addView(line)
                 }
-                if (rest.isNotEmpty()) {
-                    listLayout.addView(Ui.sectionTitle(this, "YOUR GAME LIBRARY"))
-                    rest.forEach { g -> val r = gameRow(g); listLayout.addView(r); Ui.animateIn(r, idx++) }
-                }
-                if (shown.isEmpty()) listLayout.addView(TextView(this).apply {
-                    text = "No games found yet. Tap Import .exe/.apk or install an Android game.\n" +
-                        "Windows .exe files go to Download/ or the PKEmu/games folder."
-                    setTextColor(Color.WHITE); setPadding(8, 32, 8, 32)
+                if (rows.isEmpty()) listLayout.addView(TextView(this).apply {
+                    text = "No games in this tab yet.\nTap Import (top bar) to add a .exe Windows game or an .apk.\nWindows .exe files also auto-appear from Download/ and Games/."
+                    setTextColor(Ui.MUTED); textSize = 14f; gravity = Gravity.CENTER
+                    setPadding(dp(16f), dp(40f), dp(16f), dp(40f))
                 })
             }
           } catch (e: Throwable) { ErrorLog.log("SCAN", "Game library scan failed", e) }
@@ -183,46 +218,56 @@ class MainActivity : androidx.activity.ComponentActivity() {
         return words.any { t.contains(it) }
     }
 
-    private fun gameRow(g: GameEntry): View {
-        val (icon, c1, c2) = when (g.type) {
-            GameType.BUILTIN_2D -> Triple(R.drawable.ic_gamepad, Ui.PINK, 0xFFFF9100.toInt())
-            GameType.BUILTIN_3D -> Triple(R.drawable.ic_cube, Ui.VIOLET, 0xFF2979FF.toInt())
-            GameType.WINDOWS_GAME -> Triple(R.drawable.ic_desktop, 0xFF2979FF.toInt(), Ui.CYAN)
-            GameType.ANDROID_APP -> Triple(R.drawable.ic_phone, 0xFF00C853.toInt(), 0xFF00BFA5.toInt())
+    /** PPSSPP-style cover tile: gradient cover + icon + badge, title below. */
+    private fun gameTile(g: GameEntry): View {
+        val (icon, c1, c2, badge) = when (g.type) {
+            GameType.BUILTIN_2D -> listOf(R.drawable.ic_gamepad, Ui.PINK, 0xFFFF9100.toInt(), "2D DEMO")
+            GameType.BUILTIN_3D -> listOf(R.drawable.ic_cube, Ui.VIOLET, 0xFF2979FF.toInt(), "3D DEMO")
+            GameType.WINDOWS_GAME -> listOf(R.drawable.ic_desktop, 0xFF2979FF.toInt(), Ui.CYAN, "WINDOWS")
+            GameType.ANDROID_APP -> listOf(R.drawable.ic_phone, 0xFF00C853.toInt(), 0xFF00BFA5.toInt(), "ANDROID")
+            GameType.OTHER_GAME -> listOf(R.drawable.ic_disc, 0xFF8E24AA.toInt(), 0xFF5E35B1.toInt(), "DISC ISO")
         }
-        val sub = when (g.type) {
-            GameType.WINDOWS_GAME -> "Windows PC game - %.0f MB".format(g.sizeMb)
-            GameType.ANDROID_APP -> if (g.file != null) "Android APK - %.0f MB" else "Android game - tap to launch"
-            else -> "Built-in PKEmu engine demo"
+        val tile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(5f), dp(5f), dp(5f), dp(5f)) }
         }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14f), dp(14f), dp(14f), dp(14f))
-            background = Ui.cardBg(this@MainActivity)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(0, 0, 0, dp(10f)) }
+        // Cover area
+        val cover = FrameLayout(this).apply {
+            background = Ui.gradientBg(this@MainActivity, intArrayOf(c1 as Int, c2 as Int), 16f)
+            layoutParams = LinearLayout.LayoutParams(-1, dp(94f))
         }
-        // Gradient icon tile
-        row.addView(android.widget.ImageView(this).apply {
-            setImageResource(icon); setColorFilter(Color.WHITE)
-            setPadding(dp(13f), dp(13f), dp(13f), dp(13f))
-            background = Ui.gradientBg(this@MainActivity, intArrayOf(c1, c2), 14f)
-            layoutParams = LinearLayout.LayoutParams(dp(52f), dp(52f))
+        cover.addView(android.widget.ImageView(this).apply {
+            setImageResource(icon as Int); setColorFilter(Color.WHITE)
+            setPadding(dp(22f), dp(22f), dp(22f), dp(22f))
+            layoutParams = FrameLayout.LayoutParams(dp(88f), dp(88f), Gravity.CENTER)
         })
-        val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        texts.layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(14f), 0, dp(8f), 0) }
-        texts.addView(TextView(this).apply {
-            text = g.title; setTextColor(Color.WHITE); textSize = 16f
+        cover.addView(TextView(this).apply {
+            text = badge as String; textSize = 9f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            setPadding(dp(8f), dp(3f), dp(8f), dp(3f))
+            background = Ui.gradientBg(this@MainActivity, intArrayOf(0x99000000.toInt(), 0x99000000.toInt()), 999f)
+            layoutParams = FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply { setMargins(dp(8f), dp(8f), 0, 0) }
+        })
+        tile.addView(cover)
+        tile.addView(TextView(this).apply {
+            text = g.title; setTextColor(Color.WHITE); textSize = 13f
             typeface = Typeface.DEFAULT_BOLD; maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(4f), dp(8f), dp(4f), 0)
         })
-        texts.addView(TextView(this).apply { text = sub; setTextColor(Ui.MUTED); textSize = 12f })
-        row.addView(texts)
-        val play = Ui.pillButton(this, "PLAY", intArrayOf(c1, c2), size = 13f, iconRes = R.drawable.ic_play)
-        play.setPadding(dp(18f), dp(12f), dp(18f), dp(12f))
-        play.setOnClickListener { play(g) }
-        row.addView(play)
-        row.setOnClickListener { play(g) }
-        Ui.pressScale(row)
-        return row
+        val sub = when (g.type) {
+            GameType.WINDOWS_GAME -> "Windows PC game" + if (g.sizeMb > 0) " - %.0f MB".format(g.sizeMb) else ""
+            GameType.ANDROID_APP -> if (g.file != null) "APK file - %.0f MB".format(g.sizeMb) else "Installed app"
+            GameType.OTHER_GAME -> "Disc image - %.0f MB".format(g.sizeMb)
+            else -> "Built-in engine demo"
+        }
+        tile.addView(TextView(this).apply {
+            text = sub; setTextColor(Ui.MUTED); textSize = 10f; maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(4f), dp(2f), dp(4f), dp(6f))
+        })
+        tile.setOnClickListener { play(g) }
+        Ui.pressScale(tile)
+        return tile
     }
 
     private fun play(g: GameEntry) {
@@ -230,6 +275,14 @@ class MainActivity : androidx.activity.ComponentActivity() {
             GameType.BUILTIN_2D -> startActivity(Intent(this, Demo2DActivity::class.java))
             GameType.BUILTIN_3D -> startActivity(Intent(this, Demo3DActivity::class.java))
             GameType.WINDOWS_GAME -> g.file?.let { LaunchHelper.launchWindowsGame(this, it, cfg) }
+            GameType.OTHER_GAME -> {
+                ErrorLog.log("ISO", "Disc image tapped (no disc core bundled): ${g.file?.absolutePath}")
+                android.app.AlertDialog.Builder(this)
+                    .setTitle(g.title)
+                    .setMessage("Disc image detected. PSP/PS1/PS2 disc cores are not bundled in PKEmu yet - " +
+                        "this file is listed so you can find it in one place. Details saved to Documents/PKEmu/pkemu-errors.log")
+                    .setPositiveButton("Close", null).show()
+            }
             GameType.ANDROID_APP -> {
                 val pkg = g.packageName
                 if (pkg != null && LaunchHelper.launchInstalled(this, pkg)) return

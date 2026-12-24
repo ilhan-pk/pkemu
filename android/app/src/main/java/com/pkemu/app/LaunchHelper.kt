@@ -1,9 +1,9 @@
 package com.pkemu.app
 
 import android.app.Activity
+import android.app.ProgressDialog
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import java.io.File
@@ -29,30 +29,54 @@ object LaunchHelper {
             activity.startActivity(intent)
         } catch (e: Throwable) {
             ErrorLog.log("INSTALL", "Could not open installer for ${apk.name}", e)
-            Toast.makeText(activity, "Could not open installer for ${apk.name}", Toast.LENGTH_LONG).show()
+            Toast.makeText(activity, "Could not open installer for ${apk.name} (saved to Documents/PKEmu)", Toast.LENGTH_LONG).show()
         }
     }
 
+    /**
+     * Run a Windows .exe through the bundled runtime (Box64 -> Wine -> DXVK).
+     * First launch extracts assets/runtime.zip (Wine/Box64 packed by GitHub
+     * Actions). Guest output + any failure are saved to
+     * Documents/PKEmu/pkemu-errors.log and shown in the result dialog.
+     */
     fun launchWindowsGame(activity: Activity, exe: File, cfg: PerfConfig) {
-        val status = WindowsGuest.detect(activity)
         val staged = WindowsGuest.stageExe(activity, exe)
-        if (status.ready) {
-            // Runtime present: hand off to the guest process in WineGuestActivity path.
-            val env = WindowsGuest.buildEnv(activity, cfg, staged)
-            val intent = Intent(activity, Demo2DActivity::class.java).apply {
-                putExtra("windows_exe", staged.absolutePath)
-                putExtra("windows_env", env.keys.joinToString(",") { "$it=${env[it]}" })
-            }
-            activity.startActivity(intent)
-        } else {
-            android.app.AlertDialog.Builder(activity)
-                .setTitle("Windows game: ${exe.name}")
-                .setMessage(WindowsGuest.missingMessage(status))
-                .setPositiveButton("Play built-in 2D demo") { _, _ ->
-                    activity.startActivity(Intent(activity, Demo2DActivity::class.java))
-                }
-                .setNegativeButton("Close", null)
-                .show()
+        val dialog = ProgressDialog(activity).apply {
+            setMessage("Preparing Windows runtime...")
+            setCancelable(true)
+            show()
         }
+        Thread {
+            val result = try {
+                WindowsRuntime.launch(activity, staged, cfg) { msg ->
+                    activity.runOnUiThread { if (dialog.isShowing) dialog.setMessage(msg) }
+                }
+            } catch (e: Throwable) {
+                ErrorLog.log("WINE", "Windows launch crashed for ${exe.name}", e)
+                WindowsRuntime.GuestResult(false, null, "${e.javaClass.simpleName}: ${e.message}", "")
+            }
+            activity.runOnUiThread {
+                if (dialog.isShowing) dialog.dismiss()
+                if (result.started) {
+                    Toast.makeText(activity,
+                        "Windows game started (${exe.name}) - guest running in background",
+                        Toast.LENGTH_LONG).show()
+                } else {
+                    val tail = result.outputTail.ifBlank { "(no output captured)" }
+                    android.app.AlertDialog.Builder(activity)
+                        .setTitle("Windows game: ${exe.name}")
+                        .setMessage(
+                            "Guest exited (code ${result.exitCode}).\n\n" +
+                            tail.takeLast(1500) + "\n\n" +
+                            "Full log saved to Documents/PKEmu/pkemu-errors.log\n" +
+                            "Command: ${result.command}")
+                        .setPositiveButton("Play built-in 2D demo") { _, _ ->
+                            activity.startActivity(Intent(activity, Demo2DActivity::class.java))
+                        }
+                        .setNegativeButton("Close", null)
+                        .show()
+                }
+            }
+        }.start()
     }
 }

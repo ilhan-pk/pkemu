@@ -26,6 +26,33 @@ jobs:
         uses: android-actions/setup-android@v3
         with:
           packages: "platform-tools platforms;android-34 build-tools;34.0.0 cmake;3.22.1 ndk;26.3.11579264"
+      - name: Bundle Windows-game runtime (Wine + Box64 + DXVK, from Winlator release)
+        continue-on-error: true
+        run: |
+          set -x
+          curl -L --fail -o /tmp/winlator.apk \
+            https://github.com/brunodev85/winlator/releases/download/v11.3.0/Winlator_11.3.apk
+          rm -rf /tmp/wl /tmp/runtime-tree
+          mkdir -p /tmp/wl /tmp/runtime-tree \
+            android/app/src/main/assets
+          unzip -q /tmp/winlator.apk -d /tmp/wl
+          echo "== Winlator payload =="; ls -la /tmp/wl/assets/ || true
+          for a in /tmp/wl/assets/*; do
+            [ -f "$a" ] || continue
+            case "$a" in
+              *.tzst|*.tar.zst) tar --zstd -xf "$a" -C /tmp/runtime-tree ;;
+              *.txz|*.tar.xz)   tar -xJf  "$a" -C /tmp/runtime-tree ;;
+              *.tgz|*.tar.gz)   tar -xzf  "$a" -C /tmp/runtime-tree ;;
+              *.tar)            tar -xf   "$a" -C /tmp/runtime-tree ;;
+              *.zip)            unzip -q -o "$a" -d /tmp/runtime-tree ;;
+              *) cp -n "$a" /tmp/runtime-tree/ ;;
+            esac
+          done
+          echo "== Runtime tree (top) =="; find /tmp/runtime-tree -maxdepth 2 | head -50
+          (cd /tmp/runtime-tree && zip -qr \
+            "$GITHUB_WORKSPACE/android/app/src/main/assets/runtime.zip" .)
+          ls -lh android/app/src/main/assets/runtime.zip
+          unzip -l android/app/src/main/assets/runtime.zip | head -30
       - name: Build debug + release APK
         working-directory: android
         run: |
